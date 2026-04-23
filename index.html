@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SLING-DOOM: WEAPON FIX</title>
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; font-family: 'Courier New', monospace; display: flex; justify-content: center; align-items: center; height: 100vh; color: #0f0; }
+        #game-container { position: relative; width: 800px; height: 600px; border: 4px solid #333; outline: none; background: #000; overflow: hidden; }
+        canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+        
+        #minimap { position: absolute; top: 15px; right: 15px; width: 130px; height: 130px; border: 2px solid #0f0; background: rgba(0,20,0,0.8); z-index: 50; }
+        #crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #0f0; font-size: 24px; pointer-events: none; z-index: 60; }
+        #hud { position: absolute; bottom: 0; width: 100%; height: 80px; background: #111; display: flex; justify-content: space-around; align-items: center; border-top: 2px solid #444; z-index: 50; }
+        
+        /* Weapon Hotbar */
+        #inv-slot { display: flex; gap: 10px; }
+        .slot { padding: 5px 15px; border: 2px solid #444; background: #222; font-weight: bold; color: #555; }
+        .slot.unlocked { color: #aaa; border-color: #666; }
+        .slot.active { border-color: #0f0; color: #0f0; background: #040; box-shadow: 0 0 10px rgba(0,255,0,0.3); }
+
+        #hp-bar { width: 150px; height: 15px; border: 1px solid #0f0; background: #200; }
+        #hp-fill { width: 100%; height: 100%; background: #f00; transition: width 0.3s; }
+
+        #weapon { position: absolute; bottom: 80px; right: 15%; width: 220px; height: 180px; z-index: 40; transition: 0.1s; pointer-events: none; }
+        .slingshot { background: #4b3621; clip-path: polygon(40% 100%, 60% 100%, 65% 40%, 90% 0%, 80% 0%, 50% 30%, 20% 0%, 10% 0%, 35% 40%); border: 2px solid #2a1d12; }
+        .sword { background: #e0e0e0; clip-path: polygon(45% 100%, 55% 100%, 55% 20%, 75% 20%, 50% 0%, 25% 20%, 45% 20%); border-left: 5px solid #fff; filter: drop-shadow(0 0 8px #fff); }
+        
+        #flashlight-obj { position: absolute; bottom: 70px; left: 10%; width: 60px; height: 120px; background: #222; border-radius: 5px; transform: rotate(-10deg); z-index: 35; border: 2px solid #444; }
+        #flashlight-lens { position: absolute; top: 0; width: 100%; height: 20px; background: #fff; box-shadow: 0 0 20px #fff; border-radius: 5px 5px 0 0; }
+        #sandwich-eat { position: absolute; bottom: -200px; left: 40%; width: 150px; height: 100px; background: #f4d03f; border: 4px solid #873600; border-radius: 10px; z-index: 100; transition: 0.4s; display: flex; justify-content: center; align-items: center; font-size: 40px; }
+        
+        #boss-ui { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); display: none; text-align: center; width: 300px; z-index: 100; }
+        #boss-hp-bar { width: 100%; height: 10px; border: 1px solid #f0f; background: #101; }
+        #boss-hp-fill { width: 100%; height: 100%; background: #a0f; }
+
+        #overlay, #death-screen, #scare-layer { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; text-align: center; }
+        #overlay { background: rgba(0,0,0,0.9); }
+        #death-screen { background: rgba(50,0,0,0.95); display: none; color: #f00; }
+        #scare-layer { background: #000; display: none; z-index: 200; }
+        .scare-face { font-size: 250px; animation: jitter 0.05s infinite; color: red; }
+        @keyframes jitter { 0% { transform: translate(5px, 5px); } 50% { transform: translate(-5px, -5px); } 100% { transform: translate(5px, -5px); } }
+        button { background: #000; color: #0f0; border: 2px solid #0f0; padding: 15px 30px; cursor: pointer; font-family: inherit; margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+<div id="game-container" tabindex="0">
+    <div id="scare-layer"><div class="scare-face">☠️</div></div>
+    <div id="flashlight-obj"><div id="flashlight-lens"></div></div>
+    <div id="sandwich-eat">🥪</div>
+
+    <div id="boss-ui">
+        <div style="color:#a0f; font-weight:bold;">GIGA-PHANTOM</div>
+        <div id="boss-hp-bar"><div id="boss-hp-fill"></div></div>
+    </div>
+
+    <div id="overlay">
+        <h1>SLING-DOOM</h1>
+        <p>REACH LEVEL 10 FOR THE SWORD STICK</p>
+        <button id="start-btn">START</button>
+    </div>
+
+    <div id="death-screen">
+        <h1>GAME OVER</h1>
+        <h2 id="final-score">SCORE: 0</h2>
+        <button onclick="location.reload()">RETRY</button>
+    </div>
+
+    <canvas id="minimap"></canvas>
+    <div id="crosshair">+</div>
+    <div id="weapon" class="slingshot"></div>
+    
+    <div id="hud">
+        <div>FLOOR: <span id="lvl-ui">1</span></div>
+        <div id="inv-slot">
+            <div id="slot-1" class="slot active unlocked">1: SLING</div>
+            <div id="slot-2" class="slot" style="display:none;">2: SWORD</div>
+        </div>
+        <div>HP <div id="hp-bar"><div id="hp-fill"></div></div></div>
+        <div style="border:1px solid #0f0; padding:5px;">🥪 x<span id="sw-count">1</span></div>
+        <div>SCORE: <span id="score-ui">0</span></div>
+    </div>
+    
+    <canvas id="gameCanvas"></canvas>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const mCanvas = document.getElementById('minimap');
+    const mCtx = mCanvas.getContext('2d');
+    
+    canvas.width = 400; canvas.height = 300;
+    mCanvas.width = 130; mCanvas.height = 130;
+
+    let level = 1, hp = 100, score = 0, active = false, keys = {}, sandwiches = 1;
+    let hasSword = false, currentWeapon = 'sling';
+    let map = [], mobs = [];
+    let player = { x: 8.5, y: 8.5, dir: 0, fov: Math.PI / 3 };
+    const MAP_SZ = 16;
+
+    function initLevel() {
+        map = Array.from({ length: MAP_SZ }, () => Array(MAP_SZ).fill(1));
+        let cx = 8, cy = 8, steps = 180;
+        player.x = 8.5; player.y = 8.5;
+        while(steps > 0) {
+            if(map[cy][cx] === 1) { map[cy][cx] = 0; steps--; }
+            let d = Math.floor(Math.random()*4);
+            if(d===0 && cx<MAP_SZ-2) cx++; else if(d===1 && cx>1) cx--;
+            else if(d===2 && cy<MAP_SZ-2) cy++; else if(d===3 && cy>1) cy--;
+        }
+
+        // SWORD LOGIC: Level 10 Guarantee
+        if(level >= 10 && !hasSword) {
+            hasSword = true;
+        }
+
+        mobs = [];
+        if (level % 10 === 0) {
+            document.getElementById('boss-ui').style.display = 'block';
+            let bossHP = 1000 * (level / 10);
+            mobs.push({ x: 10.5, y: 10.5, hp: bossHP, maxHP: bossHP, type: 'boss', s: 0.04, bob: 0, size: 2.5 });
+        } else {
+            document.getElementById('boss-ui').style.display = 'none';
+            for(let i=0; i<level+3; i++) {
+                let rx, ry;
+                do { rx=Math.floor(Math.random()*(MAP_SZ-2))+1; ry=Math.floor(Math.random()*(MAP_SZ-2))+1; }
+                while(map[ry][rx] !== 0 || Math.hypot(rx-player.x, ry-player.y) < 4);
+                let isP = Math.random() > 0.5;
+                mobs.push({ x: rx+0.5, y: ry+0.5, hp: 100, type: isP?'phantom':'zombie', s: isP?0.05:0.025, bob: Math.random()*5, size: 1 });
+            }
+        }
+        updateUI();
+    }
+
+    function updateUI() {
+        document.getElementById('sw-count').innerText = sandwiches;
+        document.getElementById('hp-fill').style.width = hp + "%";
+        document.getElementById('lvl-ui').innerText = level;
+        document.getElementById('score-ui').innerText = score;
+        
+        let boss = mobs.find(m => m.type === 'boss');
+        if (boss) document.getElementById('boss-hp-fill').style.width = (boss.hp / boss.maxHP * 100) + "%";
+
+        // Weapon Visibility & Hotbar
+        if (hasSword) {
+            document.getElementById('slot-2').style.display = 'block';
+            document.getElementById('slot-2').classList.add('unlocked');
+        }
+
+        document.getElementById('slot-1').className = (currentWeapon === 'sling') ? 'slot active unlocked' : 'slot unlocked';
+        document.getElementById('slot-2').className = (currentWeapon === 'sword') ? 'slot active unlocked' : (hasSword ? 'slot unlocked' : 'slot');
+        
+        const wModel = document.getElementById('weapon');
+        wModel.className = (currentWeapon === 'sword') ? 'sword' : 'slingshot';
+    }
+
+    document.getElementById('start-btn').onclick = () => {
+        document.getElementById('overlay').style.display = 'none';
+        active = true;
+        document.getElementById('game-container').focus();
+    };
+
+    window.onkeydown = e => {
+        keys[e.code] = true;
+        if(e.code === 'Digit1') currentWeapon = 'sling';
+        if(e.code === 'Digit2' && hasSword) currentWeapon = 'sword';
+        
+        // --- DEBUG KEY: PRESS 'P' TO GET SWORD IMMEDIATELY ---
+        if(e.code === 'KeyP') { hasSword = true; currentWeapon = 'sword'; }
+
+        if(e.code === 'KeyE' && sandwiches > 0 && hp < 100) {
+            sandwiches--; hp = Math.min(100, hp + 50);
+            const sw = document.getElementById('sandwich-eat');
+            sw.style.bottom = "100px";
+            setTimeout(() => { sw.style.bottom = "-200px"; updateUI(); }, 400);
+        }
+        updateUI();
+    };
+    window.onkeyup = e => keys[e.code] = false;
+
+    window.onmousedown = () => {
+        if(!active) return;
+        const w = document.getElementById('weapon');
+        if (currentWeapon === 'sword') {
+            w.style.transform = 'rotate(-60deg) translateX(40px) scale(1.4)';
+        } else {
+            w.style.transform = 'translateY(50px)';
+        }
+        setTimeout(() => w.style.transform = 'translateY(0) rotate(0)', 100);
+        
+        mobs.forEach(m => {
+            let a = Math.atan2(m.y - player.y, m.x - player.x) - player.dir;
+            while(a < -Math.PI) a += Math.PI*2; while(a > Math.PI) a -= Math.PI*2;
+            let dist = Math.hypot(m.x-player.x, m.y-player.y);
+            
+            // Sword: Damage 350, Range 2.5 | Sling: Damage 60, Range 7.5
+            let range = (currentWeapon === 'sword') ? 2.5 : 7.5;
+            let dmg = (currentWeapon === 'sword') ? 350 : 60;
+            
+            if(Math.abs(a) < 0.45 && dist < range) { 
+                m.hp -= dmg; 
+                if(m.hp <= 0) score += (m.type === 'boss' ? 1000 : 50); 
+            }
+        });
+        mobs = mobs.filter(m => m.hp > 0);
+        if(mobs.length === 0) { level++; sandwiches++; initLevel(); }
+        updateUI();
+    };
+
+    function update() {
+        if(!active) return;
+        let s = 0.08, r = 0.06;
+        if(keys['KeyA'] || keys['ArrowLeft']) player.dir -= r;
+        if(keys['KeyD'] || keys['ArrowRight']) player.dir += r;
+        let dx = 0, dy = 0;
+        if(keys['KeyW'] || keys['ArrowUp']) { dx += Math.cos(player.dir)*s; dy += Math.sin(player.dir)*s; }
+        if(keys['KeyS'] || keys['ArrowDown']) { dx -= Math.cos(player.dir)*s; dy -= Math.sin(player.dir)*s; }
+        if(map[Math.floor(player.y)][Math.floor(player.x+dx)] === 0) player.x += dx;
+        if(map[Math.floor(player.y+dy)][Math.floor(player.x)] === 0) player.y += dy;
+
+        mobs.forEach(m => {
+            let d = Math.hypot(player.x - m.x, player.y - m.y);
+            m.bob += 0.2;
+            if(d < (m.type === 'boss' ? 0.9 : 0.5)) {
+                hp -= (m.type === 'boss' ? 3 : 1.5); updateUI();
+                if(hp <= 0) {
+                    active = false;
+                    document.getElementById('scare-layer').style.display = 'flex';
+                    setTimeout(() => {
+                        document.getElementById('scare-layer').style.display = 'none';
+                        document.getElementById('death-screen').style.display = 'flex';
+                        document.getElementById('final-score').innerText = "SCORE: " + score;
+                    }, 800);
+                }
+            } else {
+                let a = Math.atan2(player.y-m.y, player.x-m.x);
+                let mx = Math.cos(a)*m.s, my = Math.sin(a)*m.s;
+                if(map[Math.floor(m.y+my)][Math.floor(m.x+mx)] === 0) { m.x += mx; m.y += my; }
+            }
+        });
+    }
+
+    function render() {
+        ctx.fillStyle = "#050505"; ctx.fillRect(0,0,400,150);
+        ctx.fillStyle = "#111"; ctx.fillRect(0,150,400,150);
+        let zB = [];
+        for(let i=0; i<400; i++) {
+            let a = (player.dir - player.fov/2) + (i/400)*player.fov;
+            let d = 0;
+            while(d < 14) { d += 0.05; if(map[Math.floor(player.y + Math.sin(a)*d)][Math.floor(player.x + Math.cos(a)*d)] === 1) break; }
+            let rd = d * Math.cos(a - player.dir); zB[i] = rd;
+            let h = 300 / (rd || 0.1);
+            let cOff = Math.abs(i - 200) / 200;
+            let light = (1 - cOff) * (180 / rd);
+            light = Math.min(220, light + 25);
+            ctx.fillStyle = `rgb(${light}, ${light * 0.9}, ${light * 0.7})`; 
+            ctx.fillRect(i, (300-h)/2, 1, h);
+        }
+        
+        mobs.sort((a,b) => Math.hypot(b.x-player.x, b.y-player.y) - Math.hypot(a.x-player.x, a.y-player.y)).forEach(m => {
+            let dx = m.x-player.x, dy = m.y-player.y;
+            let dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx) - player.dir;
+            while(ang < -Math.PI) ang += Math.PI*2; while(ang > Math.PI) ang -= Math.PI*2;
+            let sx = (0.5 * (ang/(player.fov/2)) + 0.5) * 400;
+            if(Math.abs(ang) < player.fov && dist > 0.3 && (zB[Math.floor(sx)] > dist || m.type==='boss')) {
+                let h = (300/dist) * m.size, w = h/2, b = Math.sin(m.bob)*5;
+                ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5;
+                ctx.fillStyle = m.type==='boss'?'#200':(m.type==='phantom'?'#0d1d2e':'#2d3b16');
+                ctx.fillRect(sx-w/2, 150+h/10+b, w, h/3); ctx.strokeRect(sx-w/2, 150+h/10+b, w, h/3);
+                ctx.fillStyle = m.type==='boss'?'#401':(m.type==='phantom'?'#1a3a5d':'#4a5d23');
+                ctx.fillRect(sx-w/2, 150-h/2+b, w, h/1.5); ctx.strokeRect(sx-w/2, 150-h/2+b, w, h/1.5);
+                ctx.fillStyle = m.type==='boss'?'#f0f':(m.type==='phantom'?'#f00':'#ff0');
+                ctx.fillRect(sx-w/4, 150-h/3+b, w/5, w/5); ctx.fillRect(sx+w/10, 150-h/3+b, w/5, w/5);
+            }
+        });
+
+        mCtx.fillStyle = "#000"; mCtx.fillRect(0,0,130,130);
+        let bs = 130/MAP_SZ;
+        for(let y=0; y<MAP_SZ; y++) for(let x=0; x<MAP_SZ; x++) if(map[y][x]) { mCtx.fillStyle="#050"; mCtx.fillRect(x*bs, y*bs, bs-1, bs-1); }
+        mobs.forEach(m => { 
+            mCtx.fillStyle = m.type === 'boss' ? '#f0f' : (m.type === 'phantom' ? '#0af' : '#f00'); 
+            let ms = m.type === 'boss' ? 6 : 3;
+            mCtx.fillRect(m.x*bs-ms/2, m.y*bs-ms/2, ms, ms); 
+        });
+        mCtx.fillStyle="#fff"; mCtx.fillRect(player.x*bs-2, player.y*bs-2, 4, 4);
+    }
+
+    function loop() { update(); render(); requestAnimationFrame(loop); }
+    initLevel(); loop();
+</script>
+</body>
+</html>
